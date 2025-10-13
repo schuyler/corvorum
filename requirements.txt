@@ -1,0 +1,3 @@
+# Minimal requirements for corvorum
+# Install BirdNET from the official BirdNET GitHub repository (main branch)
+git+https://github.com/birdnet-team/birdnet.git@main#egg=birdnet

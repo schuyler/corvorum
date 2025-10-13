@@ -1,0 +1,14 @@
+[project]
+name = "corvorum"
+version = "0.0.0"
+description = "A project"
+requires-python = ">=3.9,<3.12"
+
+# add birdnet as a dependency
+dependencies = [
+    "birdnet"
+]
+
+[build-system]
+requires = ["setuptools>=61.0", "wheel"]
+build-backend = "setuptools.build_meta"

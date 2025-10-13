@@ -1,0 +1,52 @@
+# Byte-compiled / optimized / DLL files
+__pycache__/
+*.py[cod]
+*$py.class
+
+# C extensions
+*.so
+
+# Distribution / packaging
+.Python
+build/
+dist/
+env/
+.venv/
+.env
+*.egg-info/
+*.egg
+
+# Installer logs
+pip-log.txt
+pip-delete-this-directory.txt
+
+# pyenv
+.python-version
+
+# pipenv
+Pipfile.lock
+
+# poetry
+poetry.lock
+
+# virtualenv
+.envrc
+.direnv
+
+# Editor backups and temp files
+*~
+*.swp
+*.swo
+*.swn
+
+# Encrypted secrets or local credentials
+.envrc
+
+# log files
+*.log
+
+# Docker
+docker-compose.override.yml
+
+# IDE specific
+.vscode/

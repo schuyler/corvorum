@@ -1,0 +1,24 @@
+# Ignore local environment files
+__pycache__/
+*.pyc
+*.pyo
+*.pyd
+.env
+.venv/
+.envrc
+.direnv/
+
+# Git
+.git
+.gitignore
+
+# Samples should be mounted at runtime
+samples/
+
+# MacOS metadata
+.DS_Store
+
+# Python build artifacts
+build/
+dist/
+*.egg-info/
