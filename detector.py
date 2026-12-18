@@ -6,13 +6,14 @@ Monitors audio for American Crow vocalizations and triggers a callback when dete
 
 from pathlib import Path
 from datetime import datetime
-from typing import Callable
+from typing import Callable, Optional
 import tempfile
 import logging
 
 import birdnet
 import soundfile as sf
 import numpy as np
+import sounddevice as sd
 
 # Create our own logger - don't touch root logger or add handlers
 # This avoids interfering with BirdNET's logging expectations
@@ -26,6 +27,10 @@ class CrowMonitor:
     # Target species - just crows
     CROW_SPECIES = ["Corvus brachyrhynchos_American Crow"]  # American Crow
     # Add ravens if desired: ["Corvus brachyrhynchos", "Corvus corax"]
+    
+    # Recording parameters for microphone input
+    DEFAULT_SAMPLE_RATE = 48000  # Hz
+    DEFAULT_CHUNK_DURATION = 3.0  # seconds
     
     def __init__(
         self,
@@ -135,6 +140,62 @@ class CrowMonitor:
         finally:
             # Clean up temporary file
             tmp_path.unlink(missing_ok=True)
+    
+    def listen_from_microphone(
+        self,
+        duration: Optional[float] = None,
+        chunk_duration: Optional[float] = None,
+        sample_rate: Optional[int] = None,
+        device: Optional[int] = None
+    ):
+        """
+        Listen to microphone and process audio in chunks
+        
+        Args:
+            duration: Total duration to listen in seconds (None = indefinite)
+            chunk_duration: Duration of each audio chunk to process (default: 3.0s)
+            sample_rate: Audio sample rate in Hz (default: 48000)
+            device: Input device index (None = default device)
+            
+        Note:
+            Runs continuously until duration expires or KeyboardInterrupt (Ctrl+C)
+        """
+        if chunk_duration is None:
+            chunk_duration = self.DEFAULT_CHUNK_DURATION
+        if sample_rate is None:
+            sample_rate = self.DEFAULT_SAMPLE_RATE
+        
+        logger.info(f"Starting microphone monitoring (chunk size: {chunk_duration}s, sample rate: {sample_rate}Hz)")
+        if device is not None:
+            logger.info(f"Using audio device: {device}")
+        
+        start_time = datetime.now()
+        
+        try:
+            while True:
+                # Check if duration limit reached
+                if duration is not None:
+                    elapsed = (datetime.now() - start_time).total_seconds()
+                    if elapsed >= duration:
+                        logger.info("Duration limit reached")
+                        break
+                
+                # Record audio chunk
+                logger.debug(f"Recording {chunk_duration}s chunk...")
+                audio_data = sd.rec(
+                    int(chunk_duration * sample_rate),
+                    samplerate=sample_rate,
+                    channels=1,
+                    dtype='float32',
+                    device=device
+                )
+                sd.wait()  # Wait for recording to complete
+                
+                # Process the chunk
+                self.process_audio_chunk(audio_data.flatten(), sample_rate)
+                
+        except KeyboardInterrupt:
+            logger.info("Monitoring stopped by user")
 
 
 # Example callback function
@@ -154,25 +215,35 @@ def my_crow_callback(detection: dict):
     # etc.
 
 if __name__ == "__main__":
-    # Must have at least one file provided on the command line
     import sys
-    if len(sys.argv) < 1:
-        print("Usage: python detector.py <audio_file.wav> ...")
-        sys.exit(1)
-
+    
     # Initialize monitor
     monitor = CrowMonitor(
         on_crow_detected=my_crow_callback,
         confidence_threshold=0.35
     )
     
-    for audio_file in sys.argv[1:]:
-        path = Path(audio_file)
-        if not path.exists():
-            print(f"File not found: {path}")
-            continue
+    # If no files provided, use microphone
+    if len(sys.argv) < 2:
+        print("No audio files provided. Starting microphone monitoring...")
+        print("Press Ctrl+C to stop.")
+        print()
         
-        print(f"Processing {path}...")
-        detected = monitor.process_audio_file(path)
-        if not detected:
-            print("No crows detected.")
+        try:
+            monitor.listen_from_microphone()
+        except Exception as e:
+            logger.error(f"Error during microphone monitoring: {e}")
+            sys.exit(1)
+    else:
+        # Process audio files
+        for audio_file in sys.argv[1:]:
+            path = Path(audio_file)
+            if not path.exists():
+                print(f"File not found: {path}")
+                continue
+            
+            print(f"Processing {path}...")
+            detected = monitor.process_audio_file(path)
+            if not detected:
+                print("No crows detected.")
+

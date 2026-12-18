@@ -50,3 +50,6 @@ docker-compose.override.yml
 
 # IDE specific
 .vscode/
+
+# Audio samples
+samples/
