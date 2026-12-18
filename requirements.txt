@@ -1,6 +1,6 @@
 # Minimal requirements for corvorum
-# Install BirdNET from the official BirdNET GitHub repository (main branch)
-git+https://github.com/birdnet-team/birdnet.git@main#egg=birdnet
+# BirdNET, pinned to the commit the streaming server's predict() usage was checked against
+git+https://github.com/birdnet-team/birdnet.git@1585f1c1b315726933cf8bc17cc3f3655f8b18a7#egg=birdnet
 
 # For microphone input
 sounddevice>=0.4.6

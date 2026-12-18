@@ -13,7 +13,6 @@ import logging
 import birdnet
 import soundfile as sf
 import numpy as np
-import sounddevice as sd
 
 # Create our own logger - don't touch root logger or add handlers
 # This avoids interfering with BirdNET's logging expectations
@@ -51,15 +50,16 @@ class CrowMonitor:
         # Don't load model here - load fresh for each file to avoid BirdNET logging conflicts
         logger.info("Crow monitor initialized")
     
-    def process_audio_file(self, audio_path: Path) -> bool:
+    def process_audio_file(self, audio_path: Path, overlap_duration_s: float = 0) -> list[dict]:
         """
         Process an audio file for crow detection
         
         Args:
             audio_path: Path to audio file (WAV, FLAC, OGG, AIFF)
+            overlap_duration_s: Overlap between consecutive 3 s analysis windows
             
         Returns:
-            True if crow detected, False otherwise
+            List of detection dicts (empty if no crow detected)
             
         Note:
             You may see "AssertionError" messages in stderr from BirdNET's internal
@@ -73,7 +73,8 @@ class CrowMonitor:
         # Run prediction with crow species filter
         predictions_result = self.model.predict(
             str(audio_path),
-            custom_species_list=self.CROW_SPECIES
+            custom_species_list=self.CROW_SPECIES,
+            overlap_duration_s=overlap_duration_s
         )
         
         # Convert PredictionResult to DataFrame
@@ -85,10 +86,8 @@ class CrowMonitor:
         ]
         
         # Process each detection
-        crow_detected = False
+        found = []
         for _, row in detections.iterrows():
-            crow_detected = True
-            
             detection = {
                 'timestamp': datetime.now(),
                 'species': row['species_name'],
@@ -105,24 +104,27 @@ class CrowMonitor:
             )
             
             # Trigger callback
+            found.append(detection)
             self.on_crow_detected(detection)
         
-        return crow_detected
+        return found
     
     def process_audio_chunk(
         self,
         audio_data,
-        sample_rate: int = 48000
-    ) -> bool:
+        sample_rate: int = 48000,
+        overlap_duration_s: float = 0
+    ) -> list[dict]:
         """
         Process raw audio data chunk
         
         Args:
             audio_data: Raw audio as bytes or numpy array
             sample_rate: Audio sample rate in Hz (default 48000)
+            overlap_duration_s: Overlap between consecutive 3 s analysis windows
             
         Returns:
-            True if crow detected, False otherwise
+            List of detection dicts (empty if no crow detected)
         """
         # Convert bytes to numpy array if needed
         if isinstance(audio_data, bytes):
@@ -136,7 +138,7 @@ class CrowMonitor:
             sf.write(tmp_path, audio_array, sample_rate)
         
         try:
-            return self.process_audio_file(tmp_path)
+            return self.process_audio_file(tmp_path, overlap_duration_s)
         finally:
             # Clean up temporary file
             tmp_path.unlink(missing_ok=True)
@@ -160,6 +162,8 @@ class CrowMonitor:
         Note:
             Runs continuously until duration expires or KeyboardInterrupt (Ctrl+C)
         """
+        import sounddevice as sd
+
         if chunk_duration is None:
             chunk_duration = self.DEFAULT_CHUNK_DURATION
         if sample_rate is None:

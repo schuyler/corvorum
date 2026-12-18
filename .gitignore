@@ -53,3 +53,8 @@ docker-compose.override.yml
 
 # Audio samples
 samples/
+
+# Firmware build settings and output; detection archive
+firmware/include/config.h
+firmware/.pio/
+archive/
