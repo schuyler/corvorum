@@ -23,14 +23,24 @@ A [Waveshare ESP32-S3-Zero](https://www.waveshare.com/wiki/ESP32-S3-Zero) with a
 
 | INMP441 | ESP32-S3-Zero |
 |---|---|
-| SCK | GPIO 5 |
-| WS | GPIO 4 |
-| SD | GPIO 6 |
+| SCK | GPIO 2, through a 47 ohm series resistor |
+| WS | GPIO 5 |
+| SD | GPIO 4 |
 | L/R | GND |
-| VDD | 3V3 |
+| VDD | 3V3, with a 10 uF capacitor across VDD and GND |
 | GND | GND |
 
-The GPIOs are the defaults in `firmware/include/config.example.h`; change them there if you wire it differently.
+A GY-302 (BH1750) light sensor goes on I2C:
+
+| GY-302 | ESP32-S3-Zero |
+|---|---|
+| VCC | 3V3 |
+| GND | GND |
+| SCL | GPIO 13 |
+| SDA | GPIO 12 |
+| ADDR | open (address 0x23) |
+
+`docs/crow-mic-wiring-sheet.pdf` has the drawing. The GPIOs are the defaults in `firmware/include/config.example.h`; change them there if you wire it differently.
 
 ### Firmware
 
@@ -42,9 +52,67 @@ $EDITOR include/config.h
 pio run -t upload
 ```
 
-If the first upload doesn't find the board, hold BOOT while plugging it in. `config.h` is gitignored. Set the Wi-Fi credentials and `SERVER_HOST`, which must be an IP address, not a hostname. `SERVER_PORT` must match the server's `--port`.
+If the first upload doesn't find the board, hold BOOT while plugging it in. `config.h` is gitignored. Set the Wi-Fi credentials and `SERVER_HOST`, an IP address or a hostname your router's DNS resolves. `SERVER_PORT` must match the server's `--port`. `MQTT_HOST` (likewise), `MQTT_PORT` and `MQTT_TOPIC` say where the light readings go (see [Light sensor](#light-sensor)), and `I2C_SDA_PIN` and `I2C_SCL_PIN` are the BH1750 pins.
 
 The board sends UDP datagrams of 700 samples each: 16-bit little-endian mono PCM at 48 kHz, with no header. It reconnects to Wi-Fi on its own, and since there's no connection state, restarting the server needs no action on the board.
+
+### Test tone
+
+To check the Wi-Fi and UDP path with no microphone attached, uncomment `TEST_TONE` in `config.h` and upload. The node then sends a 1 kHz tone instead of microphone audio. Point `SERVER_HOST` at the machine running this script, which saves five seconds of what arrives to `tone.wav`:
+
+```python
+import socket, wave
+
+sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+sock.bind(("", 8765))
+want = 48000 * 5 * 2
+pcm = b""
+while len(pcm) < want:
+    pcm += sock.recv(2048)
+
+with wave.open("tone.wav", "wb") as w:
+    w.setnchannels(1)
+    w.setsampwidth(2)
+    w.setframerate(48000)
+    w.writeframes(pcm[:want])
+```
+
+Use your `SERVER_PORT` in place of 8765 if you changed it. On macOS, the firewall may ask whether to allow Python to accept incoming connections; say yes. Comment `TEST_TONE` out again for real use.
+
+### Light sensor
+
+Every 10 seconds the node reads the BH1750 and publishes the lux value as a plain number (for example `12.4`) to the MQTT topic, QoS 0, not retained. The sensor saturates near 54,600 lux, so direct sun reads low. Homebridge shows the value as a light sensor; nothing logs it. The node publishes nothing else, and a stalled or absent broker doesn't interrupt the audio stream.
+
+On a Debian host, install Mosquitto:
+
+```
+sudo apt install mosquitto
+```
+
+Mosquitto 2 listens only on localhost and refuses anonymous clients by default. Put this in `/etc/mosquitto/conf.d/crowmic.conf`:
+
+```
+listener 1883
+allow_anonymous true
+```
+
+Then `sudo systemctl restart mosquitto`. That leaves the broker open to the whole LAN, which fits the same trusted single-node assumption as the audio socket.
+
+Install `homebridge-mqttthing` through the Homebridge UI and add an accessory:
+
+```json
+{
+  "accessory": "mqttthing",
+  "type": "lightSensor",
+  "name": "Crow Mic Light",
+  "url": "mqtt://192.168.1.11:1883",
+  "topics": {
+    "getCurrentAmbientLightLevel": "crowmic/light"
+  }
+}
+```
+
+`url` is the broker, matching `MQTT_HOST` and `MQTT_PORT`; the topic matches `MQTT_TOPIC`.
 
 ### Server
 
