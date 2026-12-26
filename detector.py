@@ -9,6 +9,7 @@ from datetime import datetime
 from typing import Callable, Optional
 import tempfile
 import logging
+import os
 
 import birdnet
 import soundfile as sf
@@ -74,7 +75,8 @@ class CrowMonitor:
         predictions_result = self.model.predict(
             str(audio_path),
             custom_species_list=self.CROW_SPECIES,
-            overlap_duration_s=overlap_duration_s
+            overlap_duration_s=overlap_duration_s,
+            workers=min(4, os.cpu_count()),  # BirdNET's default of 4 fails on smaller hosts
         )
         
         # Convert PredictionResult to DataFrame
