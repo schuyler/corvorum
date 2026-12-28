@@ -12,7 +12,10 @@ constexpr size_t FRAMES = 700;
 constexpr uint32_t RECONNECT_AFTER_MS = 10000;
 
 constexpr uint32_t LIGHT_PERIOD_MS = 10000;
-constexpr uint32_t MQTT_RETRY_MS = 5000;
+constexpr uint8_t LED_PIN = 21;
+constexpr float LED_MIN_LUX = 10;
+constexpr float LED_MAX_LUX = 1000;
+constexpr uint8_t LED_BLUE_LEVEL = 16;  // of 255
 
 WiFiUDP udp;
 IPAddress serverIp;
@@ -24,28 +27,25 @@ BH1750 lightMeter(0x23);
 
 void lightTask(void *) {
   for (;;) {
-    if (WiFi.status() != WL_CONNECTED) {
-      vTaskDelay(pdMS_TO_TICKS(500));
-      continue;
-    }
-    if (!mqtt.connected() && !mqtt.connect("crowmic")) {
-      vTaskDelay(pdMS_TO_TICKS(MQTT_RETRY_MS));
-      continue;
-    }
     TickType_t cycleStart = xTaskGetTickCount();
-    mqtt.loop();
 
     float lux = -1;
     if (lightMeter.configure(BH1750::ONE_TIME_HIGH_RES_MODE)) {
       vTaskDelay(pdMS_TO_TICKS(200));  // conversion takes up to 180 ms; readLightLevel() doesn't wait
       lux = lightMeter.readLightLevel();
     }
-    if (lux < 0) {
-      Serial.println("BH1750 read failed");
-    } else {
-      char payload[16];
-      snprintf(payload, sizeof(payload), "%.1f", lux);
-      mqtt.publish(MQTT_TOPIC, payload);
+    if (lux < 0) Serial.println("BH1750 read failed");
+
+    bool roomLit = lux >= LED_MIN_LUX && lux <= LED_MAX_LUX;
+    neopixelWrite(LED_PIN, 0, 0, roomLit ? LED_BLUE_LEVEL : 0);
+
+    if (WiFi.status() == WL_CONNECTED && (mqtt.connected() || mqtt.connect("crowmic"))) {
+      mqtt.loop();
+      if (lux >= 0) {
+        char payload[16];
+        snprintf(payload, sizeof(payload), "%.1f", lux);
+        mqtt.publish(MQTT_TOPIC, payload);
+      }
     }
     vTaskDelayUntil(&cycleStart, pdMS_TO_TICKS(LIGHT_PERIOD_MS));
   }

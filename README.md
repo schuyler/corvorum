@@ -44,7 +44,7 @@ A GY-302 (BH1750) light sensor goes on I2C:
 
 ### Firmware
 
-Needs [PlatformIO](https://platformio.org/). `platformio.ini` targets the S3-Zero: 4 MB flash, with serial output over its native USB port. Another ESP32-S3 board needs its own `board` and flash settings there. From `firmware/`:
+Needs [PlatformIO](https://platformio.org/). `platformio.ini` targets the S3-Zero: 4 MB flash, with serial output over its native USB port, and the CPU at 80 MHz, which is plenty for streaming and keeps the chip cooler. Another ESP32-S3 board needs its own `board` and flash settings there. From `firmware/`:
 
 ```
 cp include/config.example.h include/config.h
@@ -82,6 +82,8 @@ Use your `SERVER_PORT` in place of 8765 if you changed it. On macOS, the firewal
 ### Light sensor
 
 Every 10 seconds the node reads the BH1750 and publishes the lux value as a plain number (for example `12.4`) to the MQTT topic, QoS 0, not retained. The sensor saturates near 54,600 lux, so direct sun reads low. Homebridge shows the value as a light sensor; nothing logs it. The node publishes nothing else, and a stalled or absent broker doesn't interrupt the audio stream.
+
+The onboard LED glows dim blue while the reading is between 10 and 1000 lux, which means the room lights are on: the sensor reads through the box's window, so a dimly lit room reads around 20 lux and an overhead light around 45. It's off when the room is darker than that or brighter (daylight can push it over), or when the sensor read fails. It follows every reading, broker or no broker. A room that sits right at 10 or 1000 lux can make it flick on and off every 10 seconds.
 
 On a Debian host, install Mosquitto:
 
