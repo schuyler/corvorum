@@ -9,14 +9,11 @@ from datetime import datetime
 from typing import Callable, Optional
 import tempfile
 import logging
-import os
 
 import birdnet
 import soundfile as sf
 import numpy as np
 
-# Create our own logger - don't touch root logger or add handlers
-# This avoids interfering with BirdNET's logging expectations
 logger = logging.getLogger(__name__)
 logger.setLevel(logging.INFO)
 
@@ -46,9 +43,7 @@ class CrowMonitor:
         """
         self.on_crow_detected = on_crow_detected
         self.confidence_threshold = confidence_threshold
-        self.model = birdnet.load("acoustic", "2.4", "tf", lang="en_us")
-        
-        # Don't load model here - load fresh for each file to avoid BirdNET logging conflicts
+        self.model = birdnet.load("acoustic", "2.4", "tf", lang="en_us", library="litert")
         logger.info("Crow monitor initialized")
     
     def process_audio_file(self, audio_path: Path, overlap_duration_s: float = 0) -> list[dict]:
@@ -61,22 +56,12 @@ class CrowMonitor:
             
         Returns:
             List of detection dicts (empty if no crow detected)
-            
-        Note:
-            You may see "AssertionError" messages in stderr from BirdNET's internal
-            logging when processing multiple files. This is a known issue in BirdNET's
-            logging setup (it asserts logger handlers are empty, but they persist across
-            calls). These errors are cosmetic and don't affect functionality.
         """
-        # Clear the birdnet-file-writer logger handlers to avoid assertion errors
-        logging.getLogger("birdnet-file-writer").handlers.clear()
-        
         # Run prediction with crow species filter
         predictions_result = self.model.predict(
             str(audio_path),
             custom_species_list=self.CROW_SPECIES,
             overlap_duration_s=overlap_duration_s,
-            workers=min(4, os.cpu_count()),  # BirdNET's default of 4 fails on smaller hosts
         )
         
         # Convert PredictionResult to DataFrame

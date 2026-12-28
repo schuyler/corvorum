@@ -1,6 +1,6 @@
 # Minimal requirements for corvorum
 # BirdNET, pinned to the commit the streaming server's predict() usage was checked against
-git+https://github.com/birdnet-team/birdnet.git@1585f1c1b315726933cf8bc17cc3f3655f8b18a7#egg=birdnet
+git+https://github.com/birdnet-team/birdnet.git@071b16f1960fa2672da34fc4c8e552f2054dff5e#egg=birdnet
 
 # For microphone input
 sounddevice>=0.4.6

@@ -2,7 +2,7 @@
 name = "corvorum"
 version = "0.0.0"
 description = "A project"
-requires-python = ">=3.9,<3.12"
+requires-python = ">=3.11,<3.12"
 
 # add birdnet as a dependency
 dependencies = [

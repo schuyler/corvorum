@@ -10,7 +10,7 @@ import sys
 print(f"Python version: {sys.version}")
 
 print("Importing birdnet...")
-from birdnet.acoustic_models.v2_4.tf import AcousticTFDownloaderV2_4
+from birdnet.acoustic.models.v2_4.tf import AcousticTFDownloaderV2_4
 
 print("birdnet imported successfully")
 print("Calling get_model_path_and_labels...")
