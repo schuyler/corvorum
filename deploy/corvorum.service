@@ -1,0 +1,11 @@
+[Unit]
+Description=corvorum crow detector
+
+[Service]
+User=corvorum
+EnvironmentFile=/etc/corvorum/env
+ExecStart=/opt/corvorum/.venv/bin/python /opt/corvorum/server.py --ntfy-url ${NTFY_URL} --archive-dir /var/lib/corvorum/archive $SERVER_OPTS
+Restart=always
+
+[Install]
+WantedBy=multi-user.target

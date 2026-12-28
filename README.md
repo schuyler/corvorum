@@ -118,7 +118,21 @@ Install `homebridge-mqttthing` through the Homebridge UI and add an accessory:
 
 ### Server
 
-The server runs natively on Linux, with Python 3.11:
+The server runs natively on Linux, with Python 3.11 to 3.13.
+
+On Debian 13 (where it's tested), `deploy/install.sh` sets it up as a systemd service. As root:
+
+```
+curl -fsSL https://raw.githubusercontent.com/schuyler/corvorum/main/deploy/install.sh | bash
+```
+
+A bare image may need `apt-get update && apt-get install curl` first, and `curl ... | sudo bash` works if you'd rather not be root. The script clones the repo to `/opt/corvorum` with a venv inside it, creates a `corvorum` system user whose home, `/var/lib/corvorum`, holds the archive (`/var/lib/corvorum/archive`) and BirdNET's model, and installs a systemd unit named `corvorum`.
+
+On the first run it leaves the service off. Put `NTFY_URL`, `NTFY_TOKEN` and, optionally, `SERVER_OPTS` (any other `server.py` options, such as `--batch-seconds 30`) in `/etc/corvorum/env`, which is root-only and never overwritten, then `systemctl enable --now corvorum`. The first start downloads BirdNET's model (about 57 MB), so it needs the network then.
+
+Rerunning the same command upgrades to the latest `main` and restarts the service, keeping the config and archive. Logs are in `journalctl -u corvorum`.
+
+To run it by hand instead:
 
 ```
 pip install -r requirements.txt
@@ -141,7 +155,7 @@ NTFY_TOKEN=... python server.py --ntfy-url https://ntfy.example.com/crows
 
 **Cooldown.** A bout of cawing produces many detections, and all of them are archived, but only the first sends a notification; the next one is allowed after `--cooldown-minutes`. If the ntfy POST fails, the error is logged and the next detection tries again.
 
-**Archive.** Under `--archive-dir`:
+**Archive.** Under `--archive-dir` (`/var/lib/corvorum/archive` if you used the installer):
 
 - `detections/YYYYMMDD-HHMMSS_0.87.wav` is the audio of each detection: its start time and BirdNET's confidence.
 - `clips/YYYYMMDD-HHMMSS.wav` is an ordinary 3-second clip saved every `--clip-minutes` whether or not anything was detected, so you can hear what the microphone hears and compare placements.
