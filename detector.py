@@ -66,6 +66,10 @@ class CrowMonitor:
         
         # Convert PredictionResult to DataFrame
         predictions = predictions_result.to_dataframe()
+
+        # BirdNET writes two session logs to the temp dir per predict() and has no option to stop it.
+        for session_log in Path(tempfile.gettempdir()).glob("birdnet_session_*.log"):
+            session_log.unlink(missing_ok=True)
         
         # Filter by confidence threshold
         detections = predictions[
