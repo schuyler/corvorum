@@ -111,7 +111,8 @@ void loop() {
   }
 
   // INMP441 data is 24 bits left-justified in a 32-bit slot; the top 16 fit int16.
-  for (size_t i = 0; i < FRAMES; i++) pcm[i] = (int16_t)(raw[i] >> 16);
+  // Shifting by 14 instead of 16 adds 12 dB; louder samples clip instead of wrapping.
+  for (size_t i = 0; i < FRAMES; i++) pcm[i] = (int16_t)constrain(raw[i] >> 14, -32768, 32767);
 
 #ifdef TEST_TONE
   static uint32_t tonePhase = 0;
