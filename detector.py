@@ -6,12 +6,11 @@ Monitors audio for American Crow vocalizations and triggers a callback when dete
 
 from pathlib import Path
 from datetime import datetime
-from typing import Callable, Optional
+from typing import Any, Callable, Optional
 import tempfile
 import logging
 
 import birdnet
-import soundfile as sf
 import numpy as np
 
 logger = logging.getLogger(__name__)
@@ -44,6 +43,9 @@ class CrowMonitor:
         self.on_crow_detected = on_crow_detected
         self.confidence_threshold = confidence_threshold
         self.model = birdnet.load("acoustic", "2.4", "tf", lang="en_us", library="litert")
+        # BirdNET puts its session logs in the temp dir; a private one keeps the cleanup in _detect
+        # away from other processes' logs.
+        tempfile.tempdir = tempfile.mkdtemp(prefix="corvorum-")
         logger.info("Crow monitor initialized")
     
     def process_audio_file(self, audio_path: Path, overlap_duration_s: float = 0) -> list[dict]:
@@ -57,48 +59,7 @@ class CrowMonitor:
         Returns:
             List of detection dicts (empty if no crow detected)
         """
-        # Run prediction with crow species filter
-        predictions_result = self.model.predict(
-            str(audio_path),
-            custom_species_list=self.CROW_SPECIES,
-            overlap_duration_s=overlap_duration_s,
-        )
-        
-        # Convert PredictionResult to DataFrame
-        predictions = predictions_result.to_dataframe()
-
-        # BirdNET writes two session logs to the temp dir per predict() and has no option to stop it.
-        for session_log in Path(tempfile.gettempdir()).glob("birdnet_session_*.log"):
-            session_log.unlink(missing_ok=True)
-        
-        # Filter by confidence threshold
-        detections = predictions[
-            predictions['confidence'] >= self.confidence_threshold
-        ]
-        
-        # Process each detection
-        found = []
-        for _, row in detections.iterrows():
-            detection = {
-                'timestamp': datetime.now(),
-                'species': row['species_name'],
-                'common_name': row['species_name'],
-                'confidence': row['confidence'],
-                'start_time': row['start_time'],
-                'end_time': row['end_time'],
-                'audio_file': str(audio_path)
-            }
-            
-            logger.info(
-                f"Crow detected! Confidence: {row['confidence']:.2f}, "
-                f"Time: {row['start_time']:.1f}-{row['end_time']:.1f}s"
-            )
-            
-            # Trigger callback
-            found.append(detection)
-            self.on_crow_detected(detection)
-        
-        return found
+        return self._detect(self.model.predict, str(audio_path), overlap_duration_s)
     
     def process_audio_chunk(
         self,
@@ -123,16 +84,47 @@ class CrowMonitor:
         else:
             audio_array = audio_data
         
-        # Write to temporary WAV file (BirdNET requires file path)
-        with tempfile.NamedTemporaryFile(suffix='.wav', delete=False) as tmp:
-            tmp_path = Path(tmp.name)
-            sf.write(tmp_path, audio_array, sample_rate)
-        
+        return self._detect(self.model.predict_arrays, (audio_array, sample_rate), overlap_duration_s)
+    
+    def _detect(self, predict: Callable[..., Any], inp: Any, overlap_duration_s: float) -> list[dict]:
         try:
-            return self.process_audio_file(tmp_path, overlap_duration_s)
+            predictions = predict(
+                inp,
+                custom_species_list=self.CROW_SPECIES,
+                overlap_duration_s=overlap_duration_s,
+            ).to_dataframe()
         finally:
-            # Clean up temporary file
-            tmp_path.unlink(missing_ok=True)
+            # BirdNET writes two session logs to the temp dir per call and has no option to stop it.
+            for session_log in Path(tempfile.gettempdir()).glob("birdnet_session_*.log"):
+                session_log.unlink(missing_ok=True)
+        
+        # Filter by confidence threshold
+        detections = predictions[
+            predictions['confidence'] >= self.confidence_threshold
+        ]
+        
+        # Process each detection
+        found = []
+        for _, row in detections.iterrows():
+            detection = {
+                'timestamp': datetime.now(),
+                'species': row['species_name'],
+                'common_name': row['species_name'],
+                'confidence': row['confidence'],
+                'start_time': row['start_time'],
+                'end_time': row['end_time'],
+            }
+            
+            logger.info(
+                f"Crow detected! Confidence: {row['confidence']:.2f}, "
+                f"Time: {row['start_time']:.1f}-{row['end_time']:.1f}s"
+            )
+            
+            # Trigger callback
+            found.append(detection)
+            self.on_crow_detected(detection)
+        
+        return found
     
     def listen_from_microphone(
         self,
