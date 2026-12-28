@@ -126,7 +126,7 @@ On Debian 13 (where it's tested), `deploy/install.sh` sets it up as a systemd se
 curl -fsSL https://raw.githubusercontent.com/schuyler/corvorum/main/deploy/install.sh | bash
 ```
 
-A bare image may need `apt-get update && apt-get install curl` first, and `curl ... | sudo bash` works if you'd rather not be root. The script clones the repo to `/opt/corvorum` with a venv inside it, creates a `corvorum` system user whose home, `/var/lib/corvorum`, holds the archive (`/var/lib/corvorum/archive`) and BirdNET's model, and installs a systemd unit named `corvorum`.
+A bare image may need `apt-get update && apt-get install curl` first, and `curl ... | sudo bash` works if you'd rather not be root. The script clones the repo to `/opt/corvorum` with a venv inside it, creates a `corvorum` system user whose home, `/var/lib/corvorum`, holds the archive (`/var/lib/corvorum/archive`) and BirdNET's model, and installs a systemd unit named `corvorum`. The archive is readable by every user on the host; new files are `rw-rw-r--`, and each run of the script applies those modes to what's already there.
 
 On the first run it leaves the service off. Put `NTFY_URL`, `NTFY_TOKEN` and, optionally, `SERVER_OPTS` (any other `server.py` options, such as `--batch-seconds 30`) in `/etc/corvorum/env`, which is root-only and never overwritten, then `systemctl enable --now corvorum`. The first start downloads BirdNET's model (about 57 MB), so it needs the network then.
 

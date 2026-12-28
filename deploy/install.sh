@@ -13,6 +13,11 @@ main() {
 
     id corvorum >/dev/null 2>&1 || useradd --system --home-dir /var/lib/corvorum \
         --create-home --shell /usr/sbin/nologin corvorum
+    # Debian 13 may create the home as 0700; the archive must be readable by
+    # everyone. The unit's UMask=0002 gives new files 664 and directories 775.
+    chmod 755 /var/lib/corvorum
+    install -d -o corvorum -g corvorum -m 775 /var/lib/corvorum/archive
+    chmod -R u=rwX,g=rwX,o=rX /var/lib/corvorum/archive
 
     if [ -d "$code" ]; then
         git -C "$code" fetch origin
