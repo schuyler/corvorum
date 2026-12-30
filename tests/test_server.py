@@ -162,3 +162,103 @@ def test_ntfy_sink_raises_when_post_fails(http_server):
 
     with pytest.raises(Exception):
         server.ntfy_sink(url, "tk_secret")({"confidence": 0.82})
+
+
+def at(hour, minute, second=0):
+    return datetime(2026, 12, 30, hour, minute, second)
+
+
+def make_filter(delivered, min_confidence=0.6, start="08:30", end="15:30"):
+    parse = lambda s: datetime.strptime(s, "%H:%M").time()
+    return server.NotifyFilter(delivered.append, min_confidence, parse(start), parse(end))
+
+
+def test_notify_filter_passes_confidence_at_threshold_only():
+    delivered = []
+    notify = make_filter(delivered)
+
+    notify({"confidence": 0.60, "timestamp": at(12, 0)})
+    notify({"confidence": 0.59, "timestamp": at(12, 0)})
+
+    assert [d["confidence"] for d in delivered] == [0.60]
+
+
+def test_notify_filter_window_is_start_inclusive_end_exclusive():
+    delivered = []
+    notify = make_filter(delivered)
+
+    for t in [at(8, 29), at(8, 30), at(15, 29, 59), at(15, 30), at(15, 31)]:
+        notify({"confidence": 0.9, "timestamp": t})
+
+    assert [d["timestamp"] for d in delivered] == [at(8, 30), at(15, 29, 59)]
+
+
+def run_main(monkeypatch, tmp_path, *args):
+    """Run main() with serve and the ntfy sink faked; return (on_detection, notifications)."""
+    notifications = []
+    captured = {}
+    monkeypatch.setattr(server, "ntfy_sink", lambda url, token: notifications.append)
+    monkeypatch.setattr(server, "birdnet_classifier", lambda threshold: None)
+    monkeypatch.setattr(server, "serve", lambda port, detector: captured.setdefault("detector", detector))
+    monkeypatch.setenv("NTFY_TOKEN", "tk")
+    monkeypatch.setattr("sys.argv", ["server.py", "--ntfy-url", "http://x", "--archive-dir", str(tmp_path), *args])
+    server.main()
+    return captured["detector"].on_detection, notifications
+
+
+def test_main_defaults_notify_at_0_6_between_0830_and_1530(monkeypatch, tmp_path):
+    on_detection, notifications = run_main(monkeypatch, tmp_path, "--cooldown-minutes", "0")
+
+    on_detection({"confidence": 0.59, "timestamp": at(12, 0)})
+    on_detection({"confidence": 0.6, "timestamp": at(8, 29)})
+    on_detection({"confidence": 0.6, "timestamp": at(15, 30)})
+    assert notifications == []
+
+    on_detection({"confidence": 0.6, "timestamp": at(8, 30)})
+    on_detection({"confidence": 0.6, "timestamp": at(15, 29)})
+    assert len(notifications) == 2
+
+
+def test_main_options_override_defaults(monkeypatch, tmp_path):
+    on_detection, notifications = run_main(
+        monkeypatch, tmp_path, "--cooldown-minutes", "0",
+        "--notify-threshold", "0.8", "--notify-start", "06:00", "--notify-end", "07:15")
+
+    on_detection({"confidence": 0.79, "timestamp": at(6, 30)})
+    on_detection({"confidence": 0.8, "timestamp": at(7, 15)})
+    assert notifications == []
+
+    on_detection({"confidence": 0.8, "timestamp": at(6, 0)})
+    assert len(notifications) == 1
+
+
+def test_main_rejects_window_crossing_midnight(monkeypatch, tmp_path):
+    run_main(monkeypatch, tmp_path, "--notify-start", "06:00", "--notify-end", "20:00")
+
+    with pytest.raises(SystemExit) as exit_info:
+        run_main(monkeypatch, tmp_path, "--notify-start", "20:00", "--notify-end", "06:00")
+
+    assert exit_info.value.code == 2
+
+
+def test_filtered_detection_does_not_start_cooldown(monkeypatch, tmp_path):
+    on_detection, notifications = run_main(monkeypatch, tmp_path)
+
+    on_detection({"confidence": 0.5, "timestamp": at(12, 0)})
+    on_detection({"confidence": 0.9, "timestamp": at(6, 0)})
+    on_detection({"confidence": 0.9, "timestamp": at(12, 1)})
+
+    assert [d["confidence"] for d in notifications] == [0.9]
+    assert notifications[0]["timestamp"] == at(12, 1)
+
+
+def test_filtered_detections_are_still_archived(tmp_path):
+    delivered = []
+    notify = make_filter(delivered)
+    classify = lambda a, sr: [{"start_time": 1.5, "end_time": 4.5, "confidence": 0.4}]
+    detector = make_detector(classify, tmp_path, notify, batch_seconds=4.5, clock=FakeClock())
+
+    detector.feed(random_int16(4.5))
+
+    assert delivered == []
+    assert len(list((tmp_path / "detections").glob("*_0.40.wav"))) == 1

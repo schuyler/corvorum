@@ -8,7 +8,7 @@ import socket
 import threading
 import time
 import urllib.request
-from datetime import datetime
+from datetime import datetime, time as dtime
 from pathlib import Path
 from typing import Callable
 
@@ -108,6 +108,24 @@ class Cooldown:
         self.last_delivery = now
 
 
+class NotifyFilter:
+    def __init__(self, sink: Callable[[dict], None], min_confidence: float,
+                 start: dtime, end: dtime):
+        self.sink = sink
+        self.min_confidence = min_confidence
+        self.start = start
+        self.end = end
+
+    def __call__(self, detection: dict) -> None:
+        if (detection["confidence"] >= self.min_confidence
+                and self.start <= detection["timestamp"].time() < self.end):
+            self.sink(detection)
+
+
+def _hhmm(s: str) -> dtime:
+    return datetime.strptime(s, "%H:%M").time()
+
+
 def ntfy_sink(url: str, token: str) -> Callable[[dict], None]:
     def sink(detection):
         request = urllib.request.Request(
@@ -161,12 +179,19 @@ def main() -> None:
     p.add_argument("--cooldown-minutes", type=float, default=10)
     p.add_argument("--clip-minutes", type=float, default=15)
     p.add_argument("--archive-dir", type=Path, default=Path("archive"))
+    p.add_argument("--notify-threshold", type=float, default=0.6)
+    p.add_argument("--notify-start", type=_hhmm, default="08:30")
+    p.add_argument("--notify-end", type=_hhmm, default="15:30")
     args = p.parse_args()
+    if args.notify_start > args.notify_end:
+        p.error("--notify-start must not be after --notify-end")
     if args.batch_seconds <= 0 or abs(args.batch_seconds / HOP_S - round(args.batch_seconds / HOP_S)) > 1e-9:
         p.error("--batch-seconds must be a positive multiple of 1.5")
 
     logging.basicConfig(level=logging.INFO)
-    sink = Cooldown(ntfy_sink(args.ntfy_url, os.environ["NTFY_TOKEN"]), args.cooldown_minutes * 60)
+    sink = NotifyFilter(
+        Cooldown(ntfy_sink(args.ntfy_url, os.environ["NTFY_TOKEN"]), args.cooldown_minutes * 60),
+        args.notify_threshold, args.notify_start, args.notify_end)
     detector = StreamDetector(birdnet_classifier(args.threshold), sink, args.archive_dir,
                               args.batch_seconds, args.clip_minutes * 60)
     logger.info("listening on UDP %d, batch %.1fs, archive %s", args.port, args.batch_seconds, args.archive_dir)

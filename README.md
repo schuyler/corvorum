@@ -147,13 +147,18 @@ NTFY_TOKEN=... python server.py --ntfy-url https://ntfy.example.com/crows
 | `--port` | 8765 | UDP port to listen on, all interfaces |
 | `--threshold` | 0.35 | Minimum BirdNET confidence for a detection |
 | `--batch-seconds` | 15 | Audio accumulated per BirdNET call; a positive multiple of 1.5 |
+| `--notify-threshold` | 0.6 | Minimum confidence for a notification |
+| `--notify-start` | 08:30 | Start of the daily window in which notifications are sent (HH:MM, server local time) |
+| `--notify-end` | 15:30 | End of that window, exclusive; not before `--notify-start` |
 | `--cooldown-minutes` | 10 | Minimum time between notifications |
 | `--clip-minutes` | 15 | Minimum time between routine clips |
 | `--archive-dir` | `archive` | Where detections and clips are written |
 
 **Batches.** Each BirdNET call has a fixed overhead, so the server collects `--batch-seconds` of audio per call, analyzed in 3-second windows that overlap by 1.5 seconds. Detection latency is about one batch length. If a batch takes longer to analyze than to record, the server falls behind real time and its queue grows without bound; raise `--batch-seconds` until it keeps up on your host. The symptoms are notifications arriving later and later after the actual calls, and the server's memory growing. If the stream stops for 2 seconds, the audio left over is analyzed immediately.
 
-**Cooldown.** A bout of cawing produces many detections, and all of them are archived, but only the first sends a notification; the next one is allowed after `--cooldown-minutes`. If the ntfy POST fails, the error is logged and the next detection tries again.
+**Notification filters.** Every detection at `--threshold` or above is archived, but only those at `--notify-threshold` or above, heard inside the `--notify-start`/`--notify-end` window, can send a notification. The window repeats every day and can't cross midnight. It uses the server's timezone, which is often UTC in an LXD container; if so, fix it with `timedatectl set-timezone` and restart the server.
+
+**Cooldown.** A bout of cawing produces many detections, and all of them are archived, but only the first one that passes the filters sends a notification; the next one is allowed after `--cooldown-minutes`. If the ntfy POST fails, the error is logged and the next detection tries again.
 
 **Archive.** Under `--archive-dir` (`/var/lib/corvorum/archive` if you used the installer):
 
